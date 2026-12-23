@@ -56,15 +56,23 @@ export function createSharedGuestTurnRegistry() {
     entry.release();
   }
 
-  function isActive(sessionId: string | undefined): boolean {
-    if (!sessionId) return false;
+  function getActiveSession(sessionId: string | undefined): SharedGuestTurnSession | undefined {
+    if (!sessionId) return undefined;
     const entry = turns.get(sessionId);
-    if (!entry) return false;
+    if (!entry) return undefined;
     if (isTurnStale(entry)) {
       settle(entry);
-      return false;
+      return undefined;
     }
-    return true;
+    return entry.session;
+  }
+
+  function isActive(sessionId: string | undefined): boolean {
+    return getActiveSession(sessionId) !== undefined;
+  }
+
+  function isActiveForSession(session: SharedGuestTurnSession): boolean {
+    return getActiveSession(session.id) === session;
   }
 
   function activeToken(sessionId: string): symbol | undefined {
@@ -151,7 +159,11 @@ export function createSharedGuestTurnRegistry() {
     };
   }
 
-  return { isActive, activeToken, mark, track, continuation };
+  function wrap(session: SharedGuestTurnSession, send: SharedGuestTurnSend): SharedGuestTurnSend {
+    return (outer) => track(session, (inner) => send(composeSend(outer, inner)));
+  }
+
+  return { getActiveSession, isActive, isActiveForSession, activeToken, mark, track, wrap, continuation };
 }
 
 const guestTurns = createSharedGuestTurnRegistry();
@@ -163,7 +175,7 @@ export function isSharedGuestTurnActive(sessionId: string | undefined): boolean 
 }
 
 export function withSharedGuestTurn(session: SharedGuestTurnSession, send: SharedGuestTurnSend): SharedGuestTurnSend {
-  return (outer) => guestTurns.track(session, (inner) => send(composeSend(outer, inner)));
+  return guestTurns.wrap(session, send);
 }
 
 export function continueSharedGuestTurn(session: SharedGuestTurnSession, endedGeneration: number) {
